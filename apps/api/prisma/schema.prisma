@@ -1,0 +1,495 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  DEPARTMENT_MANAGER
+  DEPARTMENT_USER
+}
+
+enum DepartmentStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  PENDING
+}
+
+enum InventoryStatus {
+  IN_STOCK
+  LOW_STOCK
+  OUT_OF_STOCK
+  DAMAGED
+  UNDER_MAINTENANCE
+  DISCONTINUED
+}
+
+enum TransactionType {
+  STOCK_IN
+  STOCK_OUT
+  TRANSFER
+  ADJUSTMENT
+  RETURN
+  DAMAGED
+  LOST
+}
+
+enum RequestType {
+  NEW_INVENTORY
+  ADDITIONAL_STOCK
+  REPLACEMENT
+  TRANSFER
+  CONSUMABLES
+}
+
+enum RequestPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum RequestStatus {
+  DRAFT
+  PENDING
+  APPROVED
+  REJECTED
+  FULFILLED
+  CANCELLED
+}
+
+enum TransferStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  IN_TRANSIT
+  RECEIVED
+  CANCELLED
+}
+
+enum AssetStatus {
+  AVAILABLE
+  ASSIGNED
+  UNDER_MAINTENANCE
+  DAMAGED
+  LOST
+  RETIRED
+}
+
+enum AssetCondition {
+  NEW
+  EXCELLENT
+  GOOD
+  FAIR
+  POOR
+}
+
+enum CategoryStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum SupplierStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum LocationStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum NotificationType {
+  LOW_STOCK
+  OUT_OF_STOCK
+  NEW_REQUEST
+  REQUEST_APPROVED
+  REQUEST_REJECTED
+  TRANSFER_CREATED
+  TRANSFER_APPROVED
+  TRANSFER_RECEIVED
+  ASSET_ASSIGNED
+  WARRANTY_EXPIRING
+  SYSTEM
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+  APPROVE
+  REJECT
+  STOCK_IN
+  STOCK_OUT
+  ADJUSTMENT
+  TRANSFER
+  ASSIGN
+  RESET_PASSWORD
+  EXPORT
+}
+
+model Department {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  name        String           @unique
+  description String?
+  managerId   String?          @db.Uuid
+  status      DepartmentStatus @default(ACTIVE)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  createdBy   String?          @db.Uuid
+  updatedBy   String?          @db.Uuid
+
+  users         User[]           @relation("DepartmentMembers")
+  inventory   InventoryItem[]
+  transactions InventoryTransaction[]
+  requests    StockRequest[]
+  assets      Asset[]
+  transfersFrom Transfer[]     @relation("TransferSource")
+  transfersTo Transfer[]       @relation("TransferDestination")
+
+  @@index([status])
+  @@index([managerId])
+}
+
+model User {
+  id             String   @id @default(uuid()) @db.Uuid
+  firstName      String
+  lastName       String
+  email          String   @unique
+  phone          String?
+  employeeId     String?  @unique
+  username       String   @unique
+  passwordHash   String
+  role           Role     @default(DEPARTMENT_USER)
+  status         UserStatus @default(PENDING)
+  departmentId   String?  @db.Uuid
+  profilePhoto   String?
+  lastLoginAt    DateTime?
+  mustChangePassword Boolean @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  createdBy      String?  @db.Uuid
+  updatedBy      String?  @db.Uuid
+
+  department     Department?        @relation("DepartmentMembers", fields: [departmentId], references: [id], onDelete: SetNull)
+  createdInventory InventoryItem[]   @relation("InventoryCreator")
+  updatedInventory InventoryItem[]   @relation("InventoryUpdater")
+  transactions   InventoryTransaction[]
+  requests       StockRequest[]      @relation("RequestCreator")
+  approvedRequests StockRequest[]    @relation("RequestApprover")
+  fulfilledRequests StockRequest[]   @relation("RequestFulfiller")
+  transfersCreated Transfer[]        @relation("TransferCreator")
+  transfersApproved Transfer[]       @relation("TransferApprover")
+  transfersReceived Transfer[]       @relation("TransferReceiver")
+  assetsAssigned Asset[]             @relation("AssetAssignee")
+  assetsCreated   Asset[]            @relation("AssetCreator")
+  assetsUpdated   Asset[]            @relation("AssetUpdater")
+  notifications  Notification[]
+  auditLogs      AuditLog[]          @relation("AuditActor")
+  supplierCreated Supplier[]         @relation("SupplierCreator")
+  supplierUpdated Supplier[]         @relation("SupplierUpdater")
+
+  @@index([role])
+  @@index([status])
+  @@index([departmentId])
+}
+
+model InventoryCategory {
+  id          String         @id @default(uuid()) @db.Uuid
+  name        String
+  description String?
+  status      CategoryStatus @default(ACTIVE)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  createdBy   String?        @db.Uuid
+  updatedBy   String?        @db.Uuid
+
+  items       InventoryItem[]
+  stockRequestItems StockRequestItem[]
+
+  @@unique([name])
+  @@index([status])
+}
+
+model Supplier {
+  id            String         @id @default(uuid()) @db.Uuid
+  name          String
+  contactPerson String?
+  email         String?
+  phone         String?
+  address       String?
+  taxNumber     String?
+  notes         String?
+  status        SupplierStatus @default(ACTIVE)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  createdBy     String?        @db.Uuid
+  updatedBy     String?        @db.Uuid
+
+  items         InventoryItem[]
+  assets        Asset[]
+
+  createdByUser User?          @relation("SupplierCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  updatedByUser User?          @relation("SupplierUpdater", fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([name])
+}
+
+model Location {
+  id          String         @id @default(uuid()) @db.Uuid
+  name        String
+  description String?
+  status      LocationStatus @default(ACTIVE)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  createdBy   String?        @db.Uuid
+  updatedBy   String?        @db.Uuid
+
+  items       InventoryItem[]
+  assets      Asset[]
+
+  @@unique([name])
+  @@index([status])
+}
+
+model InventoryItem {
+  id               String          @id @default(uuid()) @db.Uuid
+  sku              String
+  name             String
+  categoryId       String?         @db.Uuid
+  subcategory      String?
+  description      String?
+  brand            String?
+  model            String?
+  serialNumber     String?
+  unit             String          @default("pcs")
+  quantity         Int             @default(0)
+  minStockLevel    Int             @default(0)
+  maxStockLevel    Int             @default(0)
+  unitCost         Decimal         @default(0) @db.Decimal(12, 2)
+  supplierId       String?         @db.Uuid
+  departmentId     String          @db.Uuid
+  locationId       String?         @db.Uuid
+  purchaseDate     DateTime?
+  warrantyExpiry   DateTime?
+  status           InventoryStatus @default(IN_STOCK)
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  createdBy        String?         @db.Uuid
+  updatedBy        String?         @db.Uuid
+
+  department       Department?         @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  category         InventoryCategory?  @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  supplier         Supplier?           @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  location         Location?           @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  createdByUser    User?               @relation("InventoryCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  updatedByUser    User?               @relation("InventoryUpdater", fields: [updatedBy], references: [id], onDelete: SetNull)
+  transactions     InventoryTransaction[]
+  requestItems     StockRequestItem[]
+  transferItems    TransferItem[]
+  assets           Asset[]
+
+  @@index([departmentId])
+  @@index([categoryId])
+  @@index([status])
+  @@index([name])
+  @@index([sku])
+  @@index([supplierId])
+  @@index([locationId])
+  @@unique([departmentId, sku])
+}
+
+model InventoryTransaction {
+  id              String          @id @default(uuid()) @db.Uuid
+  itemId          String          @db.Uuid
+  departmentId    String          @db.Uuid
+  type            TransactionType
+  quantity        Int
+  previousQuantity Int
+  newQuantity     Int
+  reason          String?
+  reference       String?
+  notes           String?
+  userId          String          @db.Uuid
+  createdAt       DateTime        @default(now())
+
+  item         InventoryItem? @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  department   Department?    @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  user         User?          @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([itemId])
+  @@index([departmentId])
+  @@index([type])
+  @@index([createdAt])
+  @@index([userId])
+}
+
+model StockRequest {
+  id             String         @id @default(uuid()) @db.Uuid
+  requestNumber  String         @unique
+  requesterId    String         @db.Uuid
+  departmentId   String         @db.Uuid
+  type           RequestType
+  reason         String?
+  priority       RequestPriority @default(MEDIUM)
+  status         RequestStatus  @default(DRAFT)
+  approvedById   String?        @db.Uuid
+  approvedAt     DateTime?
+  rejectionReason String?
+  fulfilledById  String?        @db.Uuid
+  fulfilledAt    DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  requester      User?       @relation("RequestCreator", fields: [requesterId], references: [id], onDelete: Restrict)
+  department     Department? @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  approvedBy     User?       @relation("RequestApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  fulfilledBy    User?       @relation("RequestFulfiller", fields: [fulfilledById], references: [id], onDelete: SetNull)
+  items          StockRequestItem[]
+
+  @@index([requesterId])
+  @@index([departmentId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model StockRequestItem {
+  id            String        @id @default(uuid()) @db.Uuid
+  requestId     String        @db.Uuid
+  itemId        String?       @db.Uuid
+  categoryId    String?       @db.Uuid
+  itemName      String
+  quantity      Int
+  unit          String        @default("pcs")
+
+  request  StockRequest?      @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  item     InventoryItem?     @relation(fields: [itemId], references: [id], onDelete: SetNull)
+  category InventoryCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([requestId])
+}
+
+model Transfer {
+  id              String         @id @default(uuid()) @db.Uuid
+  transferNumber  String         @unique
+  sourceDepartmentId String       @db.Uuid
+  destinationDepartmentId String  @db.Uuid
+  status          TransferStatus @default(PENDING)
+  reason          String?
+  notes           String?
+  createdById     String         @db.Uuid
+  approvedById    String?        @db.Uuid
+  approvedAt      DateTime?
+  rejectionReason String?
+  receivedById    String?        @db.Uuid
+  receivedAt      DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  sourceDepartment      Department? @relation("TransferSource", fields: [sourceDepartmentId], references: [id], onDelete: Restrict)
+  destinationDepartment Department? @relation("TransferDestination", fields: [destinationDepartmentId], references: [id], onDelete: Restrict)
+  createdBy             User?       @relation("TransferCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy            User?       @relation("TransferApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  receivedBy            User?       @relation("TransferReceiver", fields: [receivedById], references: [id], onDelete: SetNull)
+  items                 TransferItem[]
+
+  @@index([sourceDepartmentId])
+  @@index([destinationDepartmentId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model TransferItem {
+  id        String @id @default(uuid()) @db.Uuid
+  transferId String @db.Uuid
+  itemId    String @db.Uuid
+  quantity  Int
+
+  transfer Transfer?      @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  item     InventoryItem? @relation(fields: [itemId], references: [id], onDelete: Restrict)
+
+  @@index([transferId])
+}
+
+model Asset {
+  id           String        @id @default(uuid()) @db.Uuid
+  assetTag     String        @unique
+  serialNumber String?       @unique
+  itemId       String        @db.Uuid
+  departmentId String        @db.Uuid
+  assignedToId String?       @db.Uuid
+  locationId   String?       @db.Uuid
+  supplierId   String?       @db.Uuid
+  purchaseDate DateTime?
+  purchasePrice Decimal      @default(0) @db.Decimal(12, 2)
+  warrantyExpiry DateTime?
+  condition    AssetCondition @default(GOOD)
+  status       AssetStatus   @default(AVAILABLE)
+  notes        String?
+  assignedAt   DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  createdBy    String?       @db.Uuid
+  updatedBy    String?       @db.Uuid
+
+  item       InventoryItem? @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  department Department?    @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  assignedTo User?          @relation("AssetAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  location   Location?      @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  supplier   Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  createdByUser User?       @relation("AssetCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  updatedByUser User?       @relation("AssetUpdater", fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  @@index([departmentId])
+  @@index([status])
+  @@index([assignedToId])
+  @@index([itemId])
+}
+
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @db.Uuid
+  type      NotificationType
+  title     String
+  message   String
+  link      String?
+  read      Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read])
+  @@index([createdAt])
+}
+
+model AuditLog {
+  id        String      @id @default(uuid()) @db.Uuid
+  userId    String      @db.Uuid
+  action    AuditAction
+  module    String
+  recordId  String?
+  previousValue Json?
+  newValue  Json?
+  ipAddress String?
+  createdAt DateTime    @default(now())
+
+  user User? @relation("AuditActor", fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+  @@index([module])
+  @@index([action])
+  @@index([createdAt])
+}
